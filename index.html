@@ -1,0 +1,830 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>連打の美学 - THE ART OF MASHING</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Black+Ops+One&family=Noto+Sans+JP:wght@700;900&display=swap');
+
+        :root {
+            --primary: #ff3366;
+            --secondary: #00ffff;
+        }
+
+        body {
+            font-family: 'Noto Sans JP', sans-serif;
+            background-color: #0f172a; /* Slate 900 */
+            color: white;
+            /* スマホでのダブルタップズームやスクロールを完全に無効化 */
+            touch-action: none;
+            user-select: none;
+            -webkit-user-select: none;
+            overflow: hidden;
+        }
+
+        .font-arcade {
+            font-family: 'Black Ops One', cursive;
+        }
+
+        /* 画面切り替え用 */
+        .screen {
+            display: none;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            width: 100vw;
+            position: absolute;
+            top: 0;
+            left: 0;
+        }
+
+        .screen.active {
+            display: flex;
+        }
+
+        /* メインの連打ボタン */
+        .mash-btn {
+            background: linear-gradient(145deg, #1e293b, #0f172a);
+            box-shadow: 0 10px 20px rgba(0,0,0,0.5), 
+                        inset 0 2px 0 rgba(255,255,255,0.1),
+                        inset 0 -2px 0 rgba(0,0,0,0.5);
+            border: 4px solid #334155;
+            border-radius: 24px;
+            color: #e2e8f0;
+            font-size: 2rem;
+            font-weight: 900;
+            text-transform: uppercase;
+            transition: transform 0.05s cubic-bezier(0.4, 0, 0.2, 1), 
+                        box-shadow 0.05s cubic-bezier(0.4, 0, 0.2, 1),
+                        border-color 0.1s;
+            position: relative;
+            overflow: hidden;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .mash-btn:active, .mash-btn.pressed {
+            transform: translateY(4px) scale(0.98);
+            box-shadow: 0 2px 5px rgba(0,0,0,0.5),
+                        inset 0 4px 8px rgba(0,0,0,0.6);
+            border-color: var(--primary);
+            color: var(--primary);
+        }
+
+        .mash-btn::after {
+            content: '';
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            width: 100%;
+            height: 100%;
+            background: radial-gradient(circle, rgba(255,51,102,0.4) 0%, rgba(255,255,255,0) 70%);
+            transform: translate(-50%, -50%) scale(0);
+            opacity: 0;
+            transition: transform 0.1s, opacity 0.1s;
+            pointer-events: none;
+        }
+
+        .mash-btn:active::after, .mash-btn.pressed::after {
+            transform: translate(-50%, -50%) scale(1.5);
+            opacity: 1;
+            transition: 0s;
+        }
+
+        /* スコアが跳ねるアニメーション */
+        @keyframes pop {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.2); color: var(--primary); }
+            100% { transform: scale(1); }
+        }
+        .score-pop {
+            animation: pop 0.1s ease-out;
+        }
+
+        /* パーティクルエフェクト用キャンバス */
+        #effect-canvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            z-index: 50;
+        }
+
+        .title-glow {
+            text-shadow: 0 0 10px rgba(255, 51, 102, 0.8), 0 0 20px rgba(255, 51, 102, 0.4);
+        }
+
+        /* 緊張感演出用アニメーション */
+        @keyframes urgent {
+            0%, 100% { color: white; transform: scale(1); }
+            50% { color: var(--primary); transform: scale(1.1); }
+        }
+        .time-urgent {
+            animation: urgent 0.5s ease-in-out infinite;
+            color: var(--primary) !important;
+        }
+
+        /* 背景の巨大タイマー */
+        #bg-timer {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            font-size: 40vw;
+            opacity: 0.03;
+            z-index: 0;
+            pointer-events: none;
+            transition: opacity 0.3s, color 0.3s;
+            line-height: 1;
+            margin: 0;
+        }
+        .bg-timer-urgent {
+            opacity: 0.15 !important;
+            color: var(--primary) !important;
+            animation: pop 0.5s infinite;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- エフェクト描画用 -->
+    <canvas id="effect-canvas"></canvas>
+
+    <!-- メニュー画面 -->
+    <div id="screen-menu" class="screen active bg-slate-900">
+        <div class="text-center mb-12">
+            <h2 class="text-xl text-slate-400 font-bold tracking-widest mb-2">THE ART OF MASHING</h2>
+            <h1 class="text-5xl md:text-7xl font-arcade title-glow text-white mb-4">連打の美学</h1>
+            <p class="text-slate-400">10秒間で限界を超えろ。</p>
+        </div>
+
+        <div class="flex flex-col gap-6 w-full max-w-sm px-6">
+            <button onclick="startGame('single')" class="w-full py-4 bg-slate-800 hover:bg-slate-700 border-2 border-slate-600 rounded-xl font-bold text-xl transition-colors shadow-lg relative overflow-hidden group">
+                <span class="relative z-10 text-white group-hover:text-primary transition-colors">SINGLE MODE</span>
+                <span class="block text-sm text-slate-400 font-normal mt-1">1ボタン・ひたすら連打</span>
+                <div class="absolute inset-0 bg-gradient-to-r from-transparent via-white/5 to-transparent -translate-x-full group-hover:animate-[shimmer_1.5s_infinite]"></div>
+            </button>
+            
+            <button onclick="startGame('double')" class="w-full py-4 bg-slate-800 hover:bg-slate-700 border-2 border-slate-600 rounded-xl font-bold text-xl transition-colors shadow-lg relative overflow-hidden group">
+                <span class="relative z-10 text-white group-hover:text-secondary transition-colors">DOUBLE MODE</span>
+                <span class="block text-sm text-slate-400 font-normal mt-1">2ボタン・交互に連打</span>
+                <div class="absolute inset-0 bg-gradient-to-r from-transparent via-white/5 to-transparent -translate-x-full group-hover:animate-[shimmer_1.5s_infinite]"></div>
+            </button>
+        </div>
+        <div class="mt-12 text-sm text-slate-500 flex flex-col items-center gap-4">
+            <div>目標: 16 CPS (Clicks Per Second)</div>
+            <button onclick="showRanking()" class="text-secondary hover:text-white underline font-bold tracking-widest transition-colors text-lg">▶ RANKING ◀</button>
+        </div>
+    </div>
+
+    <!-- ゲーム画面 -->
+    <div id="screen-game" class="screen bg-slate-900">
+        <!-- 背景巨大タイマー -->
+        <div id="bg-timer" class="font-arcade text-white">10</div>
+
+        <!-- ヘッダー情報 -->
+        <div class="absolute top-0 w-full p-4 flex justify-between items-start z-10">
+            <div class="bg-slate-800/80 px-4 py-2 rounded-lg border border-slate-700">
+                <div class="text-xs text-slate-400">TIME</div>
+                <div id="time-display" class="font-arcade text-3xl text-white">10.00</div>
+            </div>
+            <div class="bg-slate-800/80 px-4 py-2 rounded-lg border border-slate-700 text-right">
+                <div class="text-xs text-slate-400">CPS</div>
+                <div id="cps-display" class="font-arcade text-2xl text-secondary">0.0</div>
+            </div>
+        </div>
+
+        <!-- スコア表示 -->
+        <div class="text-center mb-8 mt-16">
+            <div class="text-lg text-slate-400 font-bold mb-1">HITS</div>
+            <div id="score-display" class="font-arcade text-7xl md:text-9xl text-white">0</div>
+        </div>
+
+        <!-- 名人ゲージ (プログレスバー) -->
+        <div class="w-full max-w-2xl px-4 mb-8 mx-auto">
+            <div class="flex justify-between text-xs text-slate-400 mb-1 font-bold">
+                <span>0</span>
+                <span>目指せ名人！(160 HITS)</span>
+                <span>160</span>
+            </div>
+            <div class="h-6 bg-slate-800 rounded-full overflow-hidden border border-slate-700 relative shadow-inner">
+                <!-- 伸びるゲージ -->
+                <div id="meijin-bar" class="h-full bg-gradient-to-r from-secondary to-primary w-0 transition-all duration-75 ease-out relative">
+                    <!-- キラキラエフェクト -->
+                    <div class="absolute top-0 right-0 bottom-0 w-10 bg-gradient-to-r from-transparent to-white/30"></div>
+                </div>
+                
+                <!-- マーカー: 一般(70), 上級(100), 達人(130) -->
+                <div class="absolute top-0 bottom-0 left-[43.75%] border-l-2 border-green-500/50 z-10" title="一般 (70 HITS)"></div>
+                <div class="absolute top-0 bottom-0 left-[62.5%] border-l-2 border-cyan-500/50 z-10" title="上級 (100 HITS)"></div>
+                <div class="absolute top-0 bottom-0 left-[81.25%] border-l-2 border-rose-500/50 z-10" title="達人 (130 HITS)"></div>
+            </div>
+        </div>
+
+        <!-- カウントダウンオーバーレイ -->
+        <div id="countdown-overlay" class="absolute inset-0 flex items-center justify-center bg-black/70 z-40" style="display: none;">
+            <div id="countdown-text" class="font-arcade text-8xl md:text-9xl text-white title-glow">3</div>
+        </div>
+
+        <!-- ボタンコンテナ -->
+        <div id="btn-container" class="w-full max-w-2xl px-4 flex gap-4 h-64 md:h-80">
+            <!-- JSでボタンが生成されます -->
+        </div>
+        
+        <div id="hint-text" class="mt-8 text-slate-500 font-bold animate-pulse"></div>
+    </div>
+
+    <!-- リザルト画面 -->
+    <div id="screen-result" class="screen bg-slate-900">
+        <h2 class="text-3xl font-bold text-slate-300 mb-8 tracking-widest">RESULT</h2>
+        
+        <div class="bg-slate-800 border-2 border-slate-700 rounded-2xl p-8 w-full max-w-md shadow-2xl text-center mb-8 relative overflow-hidden">
+            <!-- 装飾背景 -->
+            <div class="absolute top-0 left-0 w-full h-2 bg-gradient-to-r from-primary to-secondary"></div>
+            
+            <div class="mb-6">
+                <div class="text-slate-400 text-sm font-bold mb-1">TOTAL HITS</div>
+                <div id="result-score" class="font-arcade text-6xl text-white">0</div>
+            </div>
+            
+            <div class="mb-6 flex justify-center gap-8">
+                <div>
+                    <div class="text-slate-400 text-xs font-bold mb-1">AVG CPS</div>
+                    <div id="result-cps" class="font-arcade text-3xl text-secondary">0.00</div>
+                </div>
+                <div>
+                    <div class="text-slate-400 text-xs font-bold mb-1">MODE</div>
+                    <div id="result-mode" class="font-arcade text-xl mt-1 text-white">SINGLE</div>
+                </div>
+            </div>
+
+            <div class="mt-8 pt-6 border-t border-slate-700">
+                <div class="text-slate-400 text-sm font-bold mb-2">評価</div>
+                <div id="result-rank" class="text-3xl font-bold text-primary title-glow">素人</div>
+                <div id="result-desc" class="text-sm text-slate-300 mt-2">もっと指を鍛えよ</div>
+            </div>
+        </div>
+
+        <button id="result-action-btn" onclick="showMenu()" class="px-10 py-4 bg-white text-slate-900 hover:bg-slate-200 rounded-full font-bold text-xl transition-colors shadow-[0_0_15px_rgba(255,255,255,0.3)]">
+            タイトルに戻る
+        </button>
+    </div>
+
+    <!-- 名前入力画面 (ハイスコア時) -->
+    <div id="screen-name-entry" class="screen bg-slate-900">
+        <h2 class="text-4xl font-bold text-primary mb-8 tracking-widest title-glow animate-pulse">NEW RECORD!</h2>
+        <div class="text-white mb-8 text-center">
+            <div class="text-slate-400 text-sm font-bold mb-2">SCORE</div>
+            <div id="entry-score" class="font-arcade text-7xl">0</div>
+        </div>
+        <div class="flex flex-col items-center">
+            <p class="text-slate-400 mb-4 font-bold">名前を3文字のアルファベットで入力せよ</p>
+            <input type="text" id="name-input" maxlength="3" class="bg-slate-800 border-4 border-slate-600 rounded-xl text-white font-arcade text-6xl text-center w-56 h-28 uppercase focus:border-primary focus:outline-none mb-10 transition-colors shadow-inner" placeholder="AAA" oninput="this.value = this.value.replace(/[^A-Za-z]/g, '').toUpperCase()">
+            <button onclick="submitRanking()" class="px-12 py-5 bg-primary text-white rounded-full font-bold text-2xl hover:bg-rose-600 transition-colors shadow-[0_0_20px_rgba(255,51,102,0.6)]">
+                登録する
+            </button>
+        </div>
+    </div>
+
+    <!-- ランキング画面 -->
+    <div id="screen-ranking" class="screen bg-slate-900">
+        <h2 class="text-4xl font-arcade text-secondary mb-8 title-glow">RANKING</h2>
+        <div class="w-full max-w-md bg-slate-800 border-2 border-slate-700 rounded-2xl p-6 shadow-2xl mb-8 relative overflow-hidden">
+            <table class="w-full text-white text-left font-arcade text-xl relative z-10">
+                <thead>
+                    <tr class="text-slate-400 text-sm border-b border-slate-700 font-sans">
+                        <th class="pb-2 w-16">RANK</th>
+                        <th class="pb-2 text-center">NAME</th>
+                        <th class="pb-2 text-right">SCORE</th>
+                    </tr>
+                </thead>
+                <tbody id="ranking-table">
+                    <!-- JSで描画 -->
+                </tbody>
+            </table>
+        </div>
+        <button onclick="showMenu()" class="px-10 py-4 bg-white text-slate-900 hover:bg-slate-200 rounded-full font-bold text-xl transition-colors shadow-[0_0_15px_rgba(255,255,255,0.3)]">
+            タイトルに戻る
+        </button>
+    </div>
+
+    <script>
+        // --- 状態管理 ---
+        const GAME_DURATION = 10; // 秒
+        let state = {
+            mode: 'single',
+            score: 0,
+            timeLeft: GAME_DURATION,
+            isPlaying: false,
+            startTime: 0,
+            lastBtnId: null, // Doubleモード用
+            clickTimes: [] // リアルタイムCPS計算用
+        };
+
+        let timerInterval;
+        let animFrame;
+
+        // --- Web Audio API (効果音) ---
+        const AudioContext = window.AudioContext || window.webkitAudioContext;
+        const audioCtx = new AudioContext();
+        const masterGain = audioCtx.createGain();
+        masterGain.gain.value = 0.15; // 音量調整
+        masterGain.connect(audioCtx.destination);
+
+        function playSound(type) {
+            // ブラウザの自動再生ポリシー対応
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+            
+            const osc = audioCtx.createOscillator();
+            const gainNode = audioCtx.createGain();
+            
+            osc.connect(gainNode);
+            gainNode.connect(masterGain);
+            
+            const now = audioCtx.currentTime;
+            
+            if (type === 'mash1' || type === 'mash2') {
+                // 打撃音（レトロなピュン音）
+                osc.type = 'square';
+                const baseFreq = type === 'mash1' ? 880 : 1046.50; // ダブルモードで少し高さを変える
+                osc.frequency.setValueAtTime(baseFreq, now);
+                osc.frequency.exponentialRampToValueAtTime(100, now + 0.1);
+                
+                gainNode.gain.setValueAtTime(1, now);
+                gainNode.gain.exponentialRampToValueAtTime(0.01, now + 0.1);
+                
+                osc.start(now);
+                osc.stop(now + 0.1);
+            } else if (type === 'tick') {
+                // カウントダウン音 (ピッ)
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(880, now);
+                gainNode.gain.setValueAtTime(1, now);
+                gainNode.gain.exponentialRampToValueAtTime(0.01, now + 0.1);
+                osc.start(now);
+                osc.stop(now + 0.1);
+            } else if (type === 'go') {
+                // スタート・終了音 (ポーン)
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(1760, now);
+                gainNode.gain.setValueAtTime(1, now);
+                gainNode.gain.exponentialRampToValueAtTime(0.01, now + 0.5);
+                osc.start(now);
+                osc.stop(now + 0.5);
+            } else if (type === 'error') {
+                // ミス音 (ブッ) - ダブルモード用
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(150, now);
+                gainNode.gain.setValueAtTime(0.5, now);
+                gainNode.gain.linearRampToValueAtTime(0.01, now + 0.1);
+                osc.start(now);
+                osc.stop(now + 0.1);
+            }
+        }
+
+        // --- DOM要素 ---
+        const screens = {
+            menu: document.getElementById('screen-menu'),
+            game: document.getElementById('screen-game'),
+            result: document.getElementById('screen-result'),
+            nameEntry: document.getElementById('screen-name-entry'),
+            ranking: document.getElementById('screen-ranking')
+        };
+        const displays = {
+            score: document.getElementById('score-display'),
+            time: document.getElementById('time-display'),
+            cps: document.getElementById('cps-display'),
+            countdownText: document.getElementById('countdown-text'),
+            countdownOverlay: document.getElementById('countdown-overlay'),
+            btnContainer: document.getElementById('btn-container'),
+            hint: document.getElementById('hint-text'),
+            meijinBar: document.getElementById('meijin-bar'),
+            bgTimer: document.getElementById('bg-timer') // 追加
+        };
+        const results = {
+            score: document.getElementById('result-score'),
+            cps: document.getElementById('result-cps'),
+            mode: document.getElementById('result-mode'),
+            rank: document.getElementById('result-rank'),
+            desc: document.getElementById('result-desc')
+        };
+
+        // --- エフェクトキャンバス設定 ---
+        const canvas = document.getElementById('effect-canvas');
+        const ctx = canvas.getContext('2d');
+        let particles = [];
+
+        function resizeCanvas() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+        }
+        window.addEventListener('resize', resizeCanvas);
+        resizeCanvas();
+
+        class Particle {
+            constructor(x, y, color) {
+                this.x = x;
+                this.y = y;
+                this.vx = (Math.random() - 0.5) * 10;
+                this.vy = (Math.random() - 0.5) * 10 - 2;
+                this.life = 1;
+                this.color = color;
+                this.size = Math.random() * 4 + 2;
+            }
+            update() {
+                this.x += this.vx;
+                this.y += this.vy;
+                this.life -= 0.03;
+                this.size *= 0.95;
+            }
+            draw(ctx) {
+                ctx.globalAlpha = Math.max(0, this.life);
+                ctx.fillStyle = this.color;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.globalAlpha = 1;
+            }
+        }
+
+        function createParticles(x, y, color) {
+            for (let i = 0; i < 15; i++) {
+                particles.push(new Particle(x, y, color));
+            }
+        }
+
+        function animateParticles() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            for (let i = particles.length - 1; i >= 0; i--) {
+                let p = particles[i];
+                p.update();
+                p.draw(ctx);
+                if (p.life <= 0) particles.splice(i, 1);
+            }
+            animFrame = requestAnimationFrame(animateParticles);
+        }
+
+        // --- 画面切り替え ---
+        function switchScreen(screenName) {
+            Object.values(screens).forEach(s => s.classList.remove('active'));
+            screens[screenName].classList.add('active');
+        }
+
+        function showMenu() {
+            cancelAnimationFrame(animFrame);
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            switchScreen('menu');
+        }
+
+        // --- ゲーム初期化・開始 ---
+        function startGame(mode) {
+            // Audio再生の許可を得る
+            if (audioCtx.state === 'suspended') {
+                audioCtx.resume();
+            }
+
+            state.mode = mode;
+            state.score = 0;
+            state.timeLeft = GAME_DURATION;
+            state.isPlaying = false;
+            state.lastBtnId = null;
+            state.clickTimes = [];
+
+            displays.score.textContent = '0';
+            displays.time.textContent = GAME_DURATION.toFixed(2);
+            displays.time.classList.remove('time-urgent');
+            displays.cps.textContent = '0.0';
+            displays.hint.textContent = mode === 'single' ? 'とにかく叩け！' : '2つを交互に叩け！';
+            displays.meijinBar.style.width = '0%';
+            
+            // 背景タイマーの初期化
+            displays.bgTimer.textContent = GAME_DURATION;
+            displays.bgTimer.classList.remove('bg-timer-urgent');
+
+            setupButtons();
+            switchScreen('game');
+            startCountdown();
+            animateParticles();
+        }
+
+        function setupButtons() {
+            displays.btnContainer.innerHTML = '';
+            
+            if (state.mode === 'single') {
+                const btn = document.createElement('div');
+                btn.id = 'mash-btn-1';
+                btn.className = 'mash-btn flex-1 flex-col gap-1';
+                btn.innerHTML = `<span>MASH!</span><span class="text-sm font-normal text-slate-400 tracking-normal">Space / Enter</span>`;
+                // スマホ対応: pointerdownを使用
+                btn.addEventListener('pointerdown', (e) => handlePointerDown(e, 1));
+                displays.btnContainer.appendChild(btn);
+            } else {
+                const btn1 = document.createElement('div');
+                btn1.id = 'mash-btn-1';
+                btn1.className = 'mash-btn flex-1 flex-col gap-1 text-xl md:text-2xl';
+                btn1.innerHTML = `<span>LEFT</span><span class="text-sm font-normal text-slate-400 tracking-normal">F / ←</span>`;
+                btn1.addEventListener('pointerdown', (e) => handlePointerDown(e, 1));
+                
+                const btn2 = document.createElement('div');
+                btn2.id = 'mash-btn-2';
+                btn2.className = 'mash-btn flex-1 flex-col gap-1 text-xl md:text-2xl';
+                btn2.innerHTML = `<span>RIGHT</span><span class="text-sm font-normal text-slate-400 tracking-normal">J / →</span>`;
+                btn2.addEventListener('pointerdown', (e) => handlePointerDown(e, 2));
+
+                displays.btnContainer.appendChild(btn1);
+                displays.btnContainer.appendChild(btn2);
+            }
+        }
+
+        function startCountdown() {
+            displays.countdownOverlay.style.display = 'flex';
+            let count = 3;
+            displays.countdownText.textContent = count;
+            displays.countdownText.style.color = 'white';
+            playSound('tick'); // 最初のピッ
+
+            const countInterval = setInterval(() => {
+                count--;
+                if (count > 0) {
+                    displays.countdownText.textContent = count;
+                    playSound('tick'); // ピッ
+                } else if (count === 0) {
+                    displays.countdownText.textContent = 'GO!';
+                    displays.countdownText.style.color = 'var(--primary)';
+                    playSound('go'); // ポーン！
+                } else {
+                    clearInterval(countInterval);
+                    displays.countdownOverlay.style.display = 'none';
+                    beginMashing();
+                }
+            }, 1000);
+        }
+
+        let lastSecond = Math.ceil(GAME_DURATION);
+
+        function beginMashing() {
+            state.isPlaying = true;
+            state.startTime = performance.now();
+            lastSecond = Math.ceil(GAME_DURATION);
+            
+            timerInterval = setInterval(() => {
+                const now = performance.now();
+                const elapsed = (now - state.startTime) / 1000;
+                state.timeLeft = Math.max(0, GAME_DURATION - elapsed);
+                
+                displays.time.textContent = state.timeLeft.toFixed(2);
+                updateCPS(now);
+
+                // 残り時間の演出
+                const currentSecond = Math.ceil(state.timeLeft);
+                if (currentSecond !== lastSecond && currentSecond > 0) {
+                    displays.bgTimer.textContent = currentSecond;
+                    
+                    // 残り3秒以下で緊張感の演出
+                    if (currentSecond <= 3) {
+                        displays.bgTimer.classList.add('bg-timer-urgent');
+                        displays.time.classList.add('time-urgent');
+                        playSound('tick'); // 焦らす音
+                        
+                        // アニメーション再トリガー
+                        displays.bgTimer.style.animation = 'none';
+                        void displays.bgTimer.offsetWidth;
+                        displays.bgTimer.style.animation = null;
+                    }
+                    lastSecond = currentSecond;
+                }
+
+                if (state.timeLeft <= 0) {
+                    playSound('go'); // 終了音
+                    endGame();
+                }
+            }, 50); // 描画更新頻度を高くして滑らかに
+        }
+
+        // --- 連打処理 (ポインター/タッチ) ---
+        function handlePointerDown(e, btnId) {
+            if (!state.isPlaying) return;
+            // マルチタッチ時のバグ防止
+            e.preventDefault(); 
+            // e.targetが子要素(テキストなど)の場合、親のmash-btnを取得
+            const btnEl = e.target.closest('.mash-btn');
+            if(!btnEl) return;
+
+            const rect = btnEl.getBoundingClientRect();
+            const x = e.clientX || (e.touches && e.touches[0].clientX) || rect.left + rect.width / 2;
+            const y = e.clientY || (e.touches && e.touches[0].clientY) || rect.top + rect.height / 2;
+
+            processMash(btnId, btnEl, x, y);
+        }
+
+        // --- 連打処理 (共通ロジック) ---
+        function processMash(btnId, btnEl, x, y) {
+            if (!state.isPlaying) return;
+
+            // ダブルモード時の交互チェック
+            if (state.mode === 'double') {
+                if (state.lastBtnId === btnId) {
+                    // 同じボタンを連続で押した場合はカウントしない
+                    playSound('error'); // ミス音
+                    return; 
+                }
+                state.lastBtnId = btnId;
+            }
+
+            // スコア加算
+            state.score++;
+            displays.score.textContent = state.score;
+            
+            playSound(btnId === 1 ? 'mash1' : 'mash2'); // 連打音を鳴らす
+            
+            // 名人ゲージの更新 (最大160)
+            const percentage = Math.min((state.score / 160) * 100, 100);
+            displays.meijinBar.style.width = `${percentage}%`;
+            
+            // スコアアニメーション再トリガー
+            displays.score.classList.remove('score-pop');
+            void displays.score.offsetWidth; // リフロー強制
+            displays.score.classList.add('score-pop');
+
+            // リアルタイムCPS用記録
+            state.clickTimes.push(performance.now());
+
+            // エフェクト
+            createParticles(x, y, btnId === 1 ? '#ff3366' : '#00ffff');
+
+            // 視覚的フィードバック(CSSの:activeが効きづらいJSイベント用)
+            btnEl.classList.add('pressed');
+            setTimeout(() => btnEl.classList.remove('pressed'), 50);
+        }
+
+        // --- キーボード入力対応 ---
+        window.addEventListener('keydown', (e) => {
+            // ゲーム中以外、または長押し(オートリピートによるズル)は無視
+            if (!state.isPlaying || e.repeat) return; 
+
+            if (state.mode === 'single') {
+                if (e.code === 'Space' || e.code === 'Enter') {
+                    e.preventDefault();
+                    triggerButtonByKey(1);
+                }
+            } else if (state.mode === 'double') {
+                if (e.code === 'KeyF' || e.code === 'ArrowLeft') {
+                    e.preventDefault();
+                    triggerButtonByKey(1);
+                } else if (e.code === 'KeyJ' || e.code === 'ArrowRight') {
+                    e.preventDefault();
+                    triggerButtonByKey(2);
+                }
+            }
+        });
+
+        function triggerButtonByKey(btnId) {
+            const btnEl = document.getElementById(`mash-btn-${btnId}`);
+            if (!btnEl) return;
+            const rect = btnEl.getBoundingClientRect();
+            // ボタンの中央座標を計算してエフェクトを出す
+            const x = rect.left + rect.width / 2;
+            const y = rect.top + rect.height / 2;
+            processMash(btnId, btnEl, x, y);
+        }
+
+        // --- リアルタイムCPS更新 ---
+        function updateCPS(now) {
+            // 直近1秒間のクリック数を計算
+            const oneSecondAgo = now - 1000;
+            state.clickTimes = state.clickTimes.filter(time => time > oneSecondAgo);
+            displays.cps.textContent = state.clickTimes.length.toFixed(1);
+        }
+
+        // --- ゲーム終了・リザルト ---
+        function endGame() {
+            state.isPlaying = false;
+            clearInterval(timerInterval);
+            
+            displays.time.textContent = "0.00";
+            
+            // 少し待ってからリザルト画面へ
+            setTimeout(showResult, 1000);
+        }
+
+        function showResult() {
+            const avgCps = state.score / GAME_DURATION;
+            
+            results.score.textContent = state.score;
+            results.cps.textContent = avgCps.toFixed(2);
+            results.mode.textContent = state.mode.toUpperCase();
+
+            // 評価ロジック
+            let rankData = { title: "素人", desc: "もっと指を鍛えよ", color: "#94a3b8" }; // Slate 400
+            
+            if (avgCps >= 16) {
+                rankData = { title: "【神】", desc: "16連射の系譜。あなたは名人だ。", color: "#fbbf24" }; // Amber 400
+            } else if (avgCps >= 13) {
+                rankData = { title: "【達人】", desc: "目にも留まらぬ指捌き！", color: "#ff3366" }; // Primary
+            } else if (avgCps >= 10) {
+                rankData = { title: "【上級】", desc: "立派なゲーマーの証拠。", color: "#00ffff" }; // Secondary
+            } else if (avgCps >= 7) {
+                rankData = { title: "【一般】", desc: "平均的な連打力です。", color: "#4ade80" }; // Green 400
+            }
+
+            results.rank.textContent = rankData.title;
+            results.rank.style.color = rankData.color;
+            results.desc.textContent = rankData.desc;
+
+            // ランキング判定 (上位5位以内に入ったか)
+            const isHigh = checkHighScore(state.score);
+            const resultBtn = document.getElementById('result-action-btn');
+            if (isHigh && state.score > 0) {
+                resultBtn.textContent = 'ランキングに登録';
+                resultBtn.onclick = showNameEntry;
+                resultBtn.className = 'px-10 py-4 bg-primary text-white hover:bg-rose-600 rounded-full font-bold text-xl transition-colors shadow-[0_0_15px_rgba(255,51,102,0.5)] animate-bounce mt-4';
+            } else {
+                resultBtn.textContent = 'タイトルに戻る';
+                resultBtn.onclick = showMenu;
+                resultBtn.className = 'px-10 py-4 bg-white text-slate-900 hover:bg-slate-200 rounded-full font-bold text-xl transition-colors shadow-[0_0_15px_rgba(255,255,255,0.3)] mt-4';
+            }
+
+            switchScreen('result');
+        }
+
+        // --- ランキングシステム ---
+        const RANKING_KEY = 'mashing_art_ranking';
+        
+        function getRanking() {
+            try {
+                return JSON.parse(localStorage.getItem(RANKING_KEY) || '[]');
+            } catch (e) {
+                return [];
+            }
+        }
+        
+        function checkHighScore(score) {
+            const ranking = getRanking();
+            if (ranking.length < 5) return true; // 5位以内なら無条件で登録可
+            return score > ranking[ranking.length - 1].score;
+        }
+
+        function showNameEntry() {
+            document.getElementById('entry-score').textContent = state.score;
+            const nameInput = document.getElementById('name-input');
+            nameInput.value = '';
+            switchScreen('nameEntry');
+            // 画面遷移後に少し遅延させてフォーカスする（キーボード展開用）
+            setTimeout(() => nameInput.focus(), 100);
+        }
+
+        function submitRanking() {
+            const nameInput = document.getElementById('name-input').value.toUpperCase();
+            // 未入力や短い場合は"A"で埋める (アーケードあるある)
+            const name = (nameInput || 'AAA').padEnd(3, 'A').substring(0, 3); 
+            
+            const ranking = getRanking();
+            ranking.push({ name: name, score: state.score, mode: state.mode });
+            ranking.sort((a, b) => b.score - a.score); // スコア順（降順）にソート
+            ranking.splice(5); // トップ5のみ保持
+            
+            try {
+                localStorage.setItem(RANKING_KEY, JSON.stringify(ranking));
+            } catch (e) {
+                console.error("ランキングの保存に失敗しました", e);
+            }
+            
+            showRanking();
+        }
+
+        function showRanking() {
+            const ranking = getRanking();
+            const tbody = document.getElementById('ranking-table');
+            
+            if (ranking.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="3" class="text-center py-8 text-slate-500 font-sans">NO DATA</td></tr>';
+            } else {
+                tbody.innerHTML = ranking.map((r, i) => {
+                    let color = 'text-white';
+                    let rankIcon = i + 1;
+                    // 上位3位の色と装飾
+                    if (i === 0) { color = 'text-yellow-400 title-glow'; rankIcon = '1ST'; }
+                    if (i === 1) { color = 'text-slate-300'; rankIcon = '2ND'; }
+                    if (i === 2) { color = 'text-orange-400'; rankIcon = '3RD'; }
+                    
+                    return `
+                    <tr class="border-b border-slate-700/50 last:border-0">
+                        <td class="py-4 ${color} text-sm">${rankIcon}</td>
+                        <td class="py-4 ${color} tracking-widest text-center">${r.name}</td>
+                        <td class="py-4 ${color} text-right">${r.score}</td>
+                    </tr>
+                    `;
+                }).join('');
+            }
+            switchScreen('ranking');
+        }
+
+    </script>
+</body>
+</html>
